@@ -10,13 +10,16 @@ import platform
 # 1. フォント設定 (Windows/Mac/Linux 対応)
 # ---------------------------------------------------------
 def configure_matplotlib_font():
-    """OSに合わせてMatplotlibの日本語フォントを自動設定する"""
+    """
+    グラフの文字を英語にするため、フォント設定は厳密でなくても大丈夫になりますが、
+    念のためOS標準のフォント設定を残しておきます。
+    """
     system = platform.system()
     if system == 'Darwin':  # Mac
         plt.rcParams['font.family'] = 'Hiragino Sans'
     elif system == 'Windows':  # Windows
-        plt.rcParams['font.family'] = 'MS Gothic'
-    else:  # Linux (Streamlit Cloudなど)
+        plt.rcParams['font.family'] = 'Arial' # 英語ならArialなどが無難
+    else:
         plt.rcParams['font.family'] = 'sans-serif'
 
 configure_matplotlib_font()
@@ -126,27 +129,29 @@ class PulseAligner:
         return aligned, (t_basic, t_stokes)
     
     def create_plots(self, aligned: pd.DataFrame):
-        """2つの図を作成して返す"""
+        """2つの図を作成して返す（ここを英語化しました）"""
         figs = []
         
-        # 1. CH1 (復調信号)
+        # 1. CH1 (Demodulated Signal)
         fig1, ax1 = plt.subplots(figsize=(8, 5))
-        ax1.plot(aligned['t_aligned_s'], aligned['基本光_復調(CH1)'], label='基本光 (CH1)', alpha=0.8)
-        ax1.plot(aligned['t_aligned_s'], aligned['ストークス光_復調(CH1)'], label='ストークス光 (CH1)', alpha=0.8)
-        ax1.set_xlabel('Aligned time [s]')
-        ax1.set_ylabel('復調信号 (V)')
-        ax1.set_title('復調信号（パルス整列後）')
+        ax1.plot(aligned['t_aligned_s'], aligned['基本光_復調(CH1)'], label='Fundamental (CH1)', alpha=0.8)
+        ax1.plot(aligned['t_aligned_s'], aligned['ストークス光_復調(CH1)'], label='Stokes (CH1)', alpha=0.8)
+        
+        ax1.set_xlabel('Aligned Time [s]')           # 英語化
+        ax1.set_ylabel('Demodulated Signal (V)')     # 英語化
+        ax1.set_title('Demodulated Signal (Aligned)') # 英語化
         ax1.legend()
         ax1.grid(True, linestyle='--', alpha=0.6)
         figs.append(fig1)
         
-        # 2. CH2 (共振器透過光)
+        # 2. CH2 (Cavity Transmission)
         fig2, ax2 = plt.subplots(figsize=(8, 5))
-        ax2.plot(aligned['t_aligned_s'], aligned['基本光_透過(CH2)'], label='基本光 (CH2)', alpha=0.8)
-        ax2.plot(aligned['t_aligned_s'], aligned['ストークス光_透過(CH2)'], label='ストークス光 (CH2)', alpha=0.8)
-        ax2.set_xlabel('Aligned time [s]')
-        ax2.set_ylabel('共振器透過光 (V)')
-        ax2.set_title('共振器透過光（パルス整列後）')
+        ax2.plot(aligned['t_aligned_s'], aligned['基本光_透過(CH2)'], label='Fundamental (CH2)', alpha=0.8)
+        ax2.plot(aligned['t_aligned_s'], aligned['ストークス光_透過(CH2)'], label='Stokes (CH2)', alpha=0.8)
+        
+        ax2.set_xlabel('Aligned Time [s]')           # 英語化
+        ax2.set_ylabel('Cavity Transmission (V)')    # 英語化
+        ax2.set_title('Cavity Transmission (Aligned)') # 英語化
         ax2.legend()
         ax2.grid(True, linestyle='--', alpha=0.6)
         figs.append(fig2)
@@ -209,11 +214,8 @@ def main():
                 # ---------------------------------------------------------
                 # 追加機能: 割り算とCSV出力用の整形
                 # ---------------------------------------------------------
-                # 1. 割り算の計算 (ストークス / 基本)
-                # ※基本光が0の場合は inf になります
                 aligned['ratio_val'] = aligned['ストークス光_復調(CH1)'] / aligned['基本光_復調(CH1)']
 
-                # 2. 出力用データフレームの作成 (指定列のみ抽出・リネーム)
                 output_csv_df = pd.DataFrame({
                     '復調信号の基本光': aligned['基本光_復調(CH1)'],
                     '復調信号のストークス光': aligned['ストークス光_復調(CH1)'],
@@ -226,16 +228,16 @@ def main():
                 st.write(f"- 基本光: `{t_basic:.9f} s`")
                 st.write(f"- ストークス光: `{t_stokes:.9f} s`")
                 
-                # グラフ描画 (画面確認用)
+                # グラフ描画
                 figs = aligner.create_plots(aligned)
                 
                 g_col1, g_col2 = st.columns(2)
                 with g_col1:
-                    st.pyplot(figs[0]) # 復調信号
+                    st.pyplot(figs[0]) # Demodulated Signal
                 with g_col2:
-                    st.pyplot(figs[1]) # 共振器透過光
+                    st.pyplot(figs[1]) # Cavity Transmission
 
-                # ダウンロードボタン (整形済みCSVを使用)
+                # ダウンロードボタン
                 csv_data = output_csv_df.to_csv(index=False, encoding='utf-8-sig').encode('utf-8-sig')
                 
                 st.download_button(
@@ -246,7 +248,6 @@ def main():
                     help="復調信号の基本光、ストークス光、およびその比率の3列のみが出力されます。"
                 )
                 
-                # データプレビュー (出力される中身を表示)
                 with st.expander("ダウンロードされるデータの中身を確認"):
                     st.dataframe(output_csv_df.head(100))
 
