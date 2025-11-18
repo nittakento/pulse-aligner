@@ -249,7 +249,7 @@ def main():
                 )
                 
                 with st.expander("ダウンロードされるデータの中身を確認"):
-                    st.dataframe(output_csv_df.head(100))
+                    st.dataframe(output_csv_df)
 
             except Exception as e:
                 st.error(f"エラーが発生しました: {e}")
