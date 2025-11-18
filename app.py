@@ -17,8 +17,6 @@ def configure_matplotlib_font():
     elif system == 'Windows':  # Windows
         plt.rcParams['font.family'] = 'MS Gothic'
     else:  # Linux (Streamlit Cloudなど)
-        # デフォルトで日本語フォントがない場合が多いが、とりあえずsans-serifにする
-        # 本格的に運用する場合はjapanize-matplotlib推奨
         plt.rcParams['font.family'] = 'sans-serif'
 
 configure_matplotlib_font()
@@ -32,13 +30,10 @@ class DataFormatter:
     
     def load_from_uploader(self, uploaded_file) -> pd.DataFrame:
         """Streamlitのアップロードファイルオブジェクトから読み込む"""
-        # ファイルポインタを先頭に戻す
         uploaded_file.seek(0)
         
-        # ヘッダー行("Second"で始まる行)を探す
         header_row = None
         for i, line in enumerate(uploaded_file):
-            # バイナリモードで読まれるためデコードが必要
             line_str = line.decode('utf-8', errors='ignore')
             if line_str.strip().startswith('Second'):
                 header_row = i
@@ -48,11 +43,9 @@ class DataFormatter:
             st.error(f"{self.series_name}: データ内にヘッダー行('Second')が見つかりませんでした。")
             return pd.DataFrame()
 
-        # ファイルポインタを再度先頭に戻して読み込む
         uploaded_file.seek(0)
         data = pd.read_csv(uploaded_file, header=header_row, engine='python')
         
-        # カラム名の正規化
         col_map = {}
         if 'Second' not in data.columns:
             for c in data.columns:
@@ -65,7 +58,6 @@ class DataFormatter:
             st.error(f"{self.series_name}: 'Second' カラムが見つかりません。")
             return pd.DataFrame()
         
-        # CH1..CH4 の特定
         second_idx = list(data.columns).index('Second')
         ch_names = []
         for i, name in enumerate(list(data.columns)[second_idx+1:second_idx+5], start=1):
@@ -76,7 +68,6 @@ class DataFormatter:
             st.error(f"{self.series_name}: CH1, CH2 のデータ列が必要です。")
             return pd.DataFrame()
         
-        # 必要な列だけ抽出して整形
         out = pd.DataFrame({
             'time_s': pd.to_numeric(data['Second'], errors='coerce')
         })
@@ -123,6 +114,7 @@ class PulseAligner:
                           stokes[['t_key','t_aligned','CH1','CH2']],
                           on='t_key', how='inner', suffixes=('_basic','_stokes'))
         
+        # 基本的な結合データ
         aligned = pd.DataFrame({
             't_aligned_s': merged['t_key'],
             '基本光_復調(CH1)': merged['CH1_basic'],
@@ -130,10 +122,11 @@ class PulseAligner:
             'ストークス光_復調(CH1)': merged['CH1_stokes'],
             'ストークス光_透過(CH2)': merged['CH2_stokes'],
         })
+        
         return aligned, (t_basic, t_stokes)
     
     def create_plots(self, aligned: pd.DataFrame):
-        """2つの図を作成して返す（保存はしない）"""
+        """2つの図を作成して返す"""
         figs = []
         
         # 1. CH1 (復調信号)
@@ -213,13 +206,27 @@ def main():
                 )
                 aligned, (t_basic, t_stokes) = aligner.align(basic_df, stokes_df)
 
-                # 結果表示
-                st.success("整列完了！")
+                # ---------------------------------------------------------
+                # 追加機能: 割り算とCSV出力用の整形
+                # ---------------------------------------------------------
+                # 1. 割り算の計算 (ストークス / 基本)
+                # ※基本光が0の場合は inf になります
+                aligned['ratio_val'] = aligned['ストークス光_復調(CH1)'] / aligned['基本光_復調(CH1)']
+
+                # 2. 出力用データフレームの作成 (指定列のみ抽出・リネーム)
+                output_csv_df = pd.DataFrame({
+                    '復調信号の基本光': aligned['基本光_復調(CH1)'],
+                    '復調信号のストークス光': aligned['ストークス光_復調(CH1)'],
+                    '復調信号のストークス光 ÷ 復調信号の基本光': aligned['ratio_val']
+                })
+                # ---------------------------------------------------------
+
+                st.success("整列および計算完了！")
                 st.write(f"**検出されたパルス時間:**")
                 st.write(f"- 基本光: `{t_basic:.9f} s`")
                 st.write(f"- ストークス光: `{t_stokes:.9f} s`")
                 
-                # グラフ描画
+                # グラフ描画 (画面確認用)
                 figs = aligner.create_plots(aligned)
                 
                 g_col1, g_col2 = st.columns(2)
@@ -228,24 +235,23 @@ def main():
                 with g_col2:
                     st.pyplot(figs[1]) # 共振器透過光
 
-                # ダウンロードボタン
-                csv_data = aligned.to_csv(index=False, encoding='utf-8-sig').encode('utf-8-sig')
+                # ダウンロードボタン (整形済みCSVを使用)
+                csv_data = output_csv_df.to_csv(index=False, encoding='utf-8-sig').encode('utf-8-sig')
                 
                 st.download_button(
-                    label="📥 整列済みデータをダウンロード (CSV)",
+                    label="📥 計算結果をダウンロード (CSV)",
                     data=csv_data,
-                    file_name='aligned_data.csv',
+                    file_name='aligned_ratio_data.csv',
                     mime='text/csv',
+                    help="復調信号の基本光、ストークス光、およびその比率の3列のみが出力されます。"
                 )
                 
-                # データプレビュー
-                with st.expander("データプレビューを表示"):
-                    st.dataframe(aligned.head(100))
+                # データプレビュー (出力される中身を表示)
+                with st.expander("ダウンロードされるデータの中身を確認"):
+                    st.dataframe(output_csv_df.head(100))
 
             except Exception as e:
                 st.error(f"エラーが発生しました: {e}")
-                # デバッグ用に詳細を表示する場合
-                # st.exception(e)
 
     else:
         st.info("👆 上記のボタンから2つのCSVファイルをアップロードしてください。")
