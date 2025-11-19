@@ -63,6 +63,7 @@ class DataFormatter:
         
         second_idx = list(data.columns).index('Second')
         ch_names = []
+        # Second列の後ろ4列まで取得 (CH1~CH4を想定)
         for i, name in enumerate(list(data.columns)[second_idx+1:second_idx+5], start=1):
             if name is None: break
             ch_names.append((f'CH{i}', name))
@@ -113,23 +114,48 @@ class PulseAligner:
         basic['t_key'] = basic['t_aligned'].round(self.round_decimals)
         stokes['t_key'] = stokes['t_aligned'].round(self.round_decimals)
         
-        merged = pd.merge(basic[['t_key','t_aligned','CH1','CH2']],
-                          stokes[['t_key','t_aligned','CH1','CH2']],
+        # --- マージ対象のカラムを選定 ---
+        basic_cols = ['t_key', 't_aligned', 'CH1', 'CH2']
+        stokes_cols = ['t_key', 't_aligned', 'CH1', 'CH2']
+        
+        # ストークス光にCH3があれば、それもマージ対象に追加
+        has_ch3 = 'CH3' in stokes.columns
+        if has_ch3:
+            stokes_cols.append('CH3')
+        
+        # 時間キーで内部結合（ここでCH3も時間軸が揃う）
+        merged = pd.merge(basic[basic_cols],
+                          stokes[stokes_cols],
                           on='t_key', how='inner', suffixes=('_basic','_stokes'))
         
-        # 基本的な結合データ
-        aligned = pd.DataFrame({
+        # 基本的な結合データ辞書を作成
+        data_dict = {
             't_aligned_s': merged['t_key'],
             '基本光_復調(CH1)': merged['CH1_basic'],
             '基本光_透過(CH2)': merged['CH2_basic'],
             'ストークス光_復調(CH1)': merged['CH1_stokes'],
             'ストークス光_透過(CH2)': merged['CH2_stokes'],
-        })
+        }
+        
+        # CH3が存在していた場合、'Ps'として追加
+        if has_ch3:
+            # suffixがついている場合とついていない場合を考慮（basicにCH3がない場合はsuffixがつかない可能性があるため）
+            # ただし今回は suffixes=('_basic','_stokes') を指定しているので、
+            # basicにCH3がなくても stokesにCH3があれば、基本的には 'CH3' または 'CH3_stokes' になる。
+            # mergeの仕様上、片方にしかないカラムはsuffixがつかないのが一般的だが、
+            # 安全のため列名を確認して取得する。
+            
+            if 'CH3_stokes' in merged.columns:
+                data_dict['Ps'] = merged['CH3_stokes']
+            elif 'CH3' in merged.columns:
+                 data_dict['Ps'] = merged['CH3']
+        
+        aligned = pd.DataFrame(data_dict)
         
         return aligned, (t_basic, t_stokes)
     
     def create_plots(self, aligned: pd.DataFrame):
-        """2つの図を作成して返す（ここを英語化しました）"""
+        """図を作成して返す"""
         figs = []
         
         # 1. CH1 (Demodulated Signal)
@@ -137,9 +163,9 @@ class PulseAligner:
         ax1.plot(aligned['t_aligned_s'], aligned['基本光_復調(CH1)'], label='Fundamental (CH1)', alpha=0.8)
         ax1.plot(aligned['t_aligned_s'], aligned['ストークス光_復調(CH1)'], label='Stokes (CH1)', alpha=0.8)
         
-        ax1.set_xlabel('Aligned Time [s]')           # 英語化
-        ax1.set_ylabel('Demodulated Signal (V)')     # 英語化
-        ax1.set_title('Demodulated Signal (Aligned)') # 英語化
+        ax1.set_xlabel('Aligned Time [s]')
+        ax1.set_ylabel('Demodulated Signal (V)')
+        ax1.set_title('Demodulated Signal (Aligned)')
         ax1.legend()
         ax1.grid(True, linestyle='--', alpha=0.6)
         figs.append(fig1)
@@ -149,9 +175,9 @@ class PulseAligner:
         ax2.plot(aligned['t_aligned_s'], aligned['基本光_透過(CH2)'], label='Fundamental (CH2)', alpha=0.8)
         ax2.plot(aligned['t_aligned_s'], aligned['ストークス光_透過(CH2)'], label='Stokes (CH2)', alpha=0.8)
         
-        ax2.set_xlabel('Aligned Time [s]')           # 英語化
-        ax2.set_ylabel('Cavity Transmission (V)')    # 英語化
-        ax2.set_title('Cavity Transmission (Aligned)') # 英語化
+        ax2.set_xlabel('Aligned Time [s]')
+        ax2.set_ylabel('Cavity Transmission (V)')
+        ax2.set_title('Cavity Transmission (Aligned)')
         ax2.legend()
         ax2.grid(True, linestyle='--', alpha=0.6)
         figs.append(fig2)
@@ -167,6 +193,7 @@ def main():
     st.title("📊 パルス整列ツール")
     st.markdown("""
     2つのSDS CSVファイルをアップロードして、CH2の立ち下がり（パルス）基準で時間軸を揃えます。
+    ストークス光データにCH3が含まれる場合、「Ps」として出力に追加されます。
     """)
     
     # --- サイドバー設定 ---
@@ -216,11 +243,19 @@ def main():
                 # ---------------------------------------------------------
                 aligned['ratio_val'] = aligned['ストークス光_復調(CH1)'] / aligned['基本光_復調(CH1)']
 
-                output_csv_df = pd.DataFrame({
+                # 出力用辞書の作成
+                out_dict = {
                     '復調信号の基本光': aligned['基本光_復調(CH1)'],
                     '復調信号のストークス光': aligned['ストークス光_復調(CH1)'],
                     '復調信号のストークス光 ÷ 復調信号の基本光': aligned['ratio_val']
-                })
+                }
+                
+                # Ps (ストークス光 CH3) が存在すれば追加
+                if 'Ps' in aligned.columns:
+                    out_dict['Ps'] = aligned['Ps']
+                    st.info("ストークス光のCH3列を検出し、「Ps」として追加しました。")
+
+                output_csv_df = pd.DataFrame(out_dict)
                 # ---------------------------------------------------------
 
                 st.success("整列および計算完了！")
@@ -245,7 +280,7 @@ def main():
                     data=csv_data,
                     file_name='aligned_ratio_data.csv',
                     mime='text/csv',
-                    help="復調信号の基本光、ストークス光、およびその比率の3列のみが出力されます。"
+                    help="復調信号、比率、およびPs(存在する場合)が出力されます。"
                 )
                 
                 with st.expander("ダウンロードされるデータの中身を確認"):
