@@ -10,15 +10,11 @@ import platform
 # 1. フォント設定 (Windows/Mac/Linux 対応)
 # ---------------------------------------------------------
 def configure_matplotlib_font():
-    """
-    グラフの文字を英語にするため、フォント設定は厳密でなくても大丈夫になりますが、
-    念のためOS標準のフォント設定を残しておきます。
-    """
     system = platform.system()
     if system == 'Darwin':  # Mac
         plt.rcParams['font.family'] = 'Hiragino Sans'
     elif system == 'Windows':  # Windows
-        plt.rcParams['font.family'] = 'Arial' # 英語ならArialなどが無難
+        plt.rcParams['font.family'] = 'Arial'
     else:
         plt.rcParams['font.family'] = 'sans-serif'
 
@@ -32,7 +28,6 @@ class DataFormatter:
     series_name: str  # '基本光' or 'ストークス光'
     
     def load_from_uploader(self, uploaded_file) -> pd.DataFrame:
-        """Streamlitのアップロードファイルオブジェクトから読み込む"""
         uploaded_file.seek(0)
         
         header_row = None
@@ -63,7 +58,6 @@ class DataFormatter:
         
         second_idx = list(data.columns).index('Second')
         ch_names = []
-        # Second列の後ろ4列まで取得 (CH1~CH4を想定)
         for i, name in enumerate(list(data.columns)[second_idx+1:second_idx+5], start=1):
             if name is None: break
             ch_names.append((f'CH{i}', name))
@@ -118,12 +112,12 @@ class PulseAligner:
         basic_cols = ['t_key', 't_aligned', 'CH1', 'CH2']
         stokes_cols = ['t_key', 't_aligned', 'CH1', 'CH2']
         
-        # ストークス光にCH3があれば、それもマージ対象に追加
+        # ストークス光にCH3があればマージ対象に追加(一応残しておくが、出力には使わない)
         has_ch3 = 'CH3' in stokes.columns
         if has_ch3:
             stokes_cols.append('CH3')
         
-        # 時間キーで内部結合（ここでCH3も時間軸が揃う）
+        # 時間キーで内部結合
         merged = pd.merge(basic[basic_cols],
                           stokes[stokes_cols],
                           on='t_key', how='inner', suffixes=('_basic','_stokes'))
@@ -137,25 +131,17 @@ class PulseAligner:
             'ストークス光_透過(CH2)': merged['CH2_stokes'],
         }
         
-        # CH3が存在していた場合、'Ps'として追加
+        # CH3が存在していた場合、内部データとしては保持（必要なら使うため）
         if has_ch3:
-            # suffixがついている場合とついていない場合を考慮（basicにCH3がない場合はsuffixがつかない可能性があるため）
-            # ただし今回は suffixes=('_basic','_stokes') を指定しているので、
-            # basicにCH3がなくても stokesにCH3があれば、基本的には 'CH3' または 'CH3_stokes' になる。
-            # mergeの仕様上、片方にしかないカラムはsuffixがつかないのが一般的だが、
-            # 安全のため列名を確認して取得する。
-            
             if 'CH3_stokes' in merged.columns:
-                data_dict['Ps'] = merged['CH3_stokes']
+                data_dict['Ps_raw'] = merged['CH3_stokes']
             elif 'CH3' in merged.columns:
-                 data_dict['Ps'] = merged['CH3']
+                 data_dict['Ps_raw'] = merged['CH3']
         
         aligned = pd.DataFrame(data_dict)
-        
         return aligned, (t_basic, t_stokes)
     
     def create_plots(self, aligned: pd.DataFrame):
-        """図を作成して返す"""
         figs = []
         
         # 1. CH1 (Demodulated Signal)
@@ -193,7 +179,7 @@ def main():
     st.title("📊 パルス整列ツール")
     st.markdown("""
     2つのSDS CSVファイルをアップロードして、CH2の立ち下がり（パルス）基準で時間軸を揃えます。
-    ストークス光データにCH3が含まれる場合、「Ps」として出力に追加されます。
+    出力CSVの「Ps」列には **基本光の透過信号 (CH2)** が出力されます。
     """)
     
     # --- サイドバー設定 ---
@@ -244,17 +230,14 @@ def main():
                 aligned['ratio_val'] = aligned['ストークス光_復調(CH1)'] / aligned['基本光_復調(CH1)']
 
                 # 出力用辞書の作成
+                # ユーザー要望により 'Ps' 列には基本光CH2(透過信号)を入れる
                 out_dict = {
                     '復調信号の基本光': aligned['基本光_復調(CH1)'],
                     '復調信号のストークス光': aligned['ストークス光_復調(CH1)'],
-                    '復調信号のストークス光 ÷ 復調信号の基本光': aligned['ratio_val']
+                    '復調信号のストークス光 ÷ 復調信号の基本光': aligned['ratio_val'],
+                    'Ps': aligned['基本光_透過(CH2)']  # <--- ここを変更しました
                 }
                 
-                # Ps (ストークス光 CH3) が存在すれば追加
-                if 'Ps' in aligned.columns:
-                    out_dict['Ps'] = aligned['Ps']
-                    st.info("ストークス光のCH3列を検出し、「Ps」として追加しました。")
-
                 output_csv_df = pd.DataFrame(out_dict)
                 # ---------------------------------------------------------
 
@@ -280,7 +263,7 @@ def main():
                     data=csv_data,
                     file_name='aligned_ratio_data.csv',
                     mime='text/csv',
-                    help="復調信号、比率、およびPs(存在する場合)が出力されます。"
+                    help="Ps列には基本光のCH2が含まれます。"
                 )
                 
                 with st.expander("ダウンロードされるデータの中身を確認"):
