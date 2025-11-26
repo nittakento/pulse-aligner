@@ -112,11 +112,6 @@ class PulseAligner:
         basic_cols = ['t_key', 't_aligned', 'CH1', 'CH2']
         stokes_cols = ['t_key', 't_aligned', 'CH1', 'CH2']
         
-        # ストークス光にCH3があればマージ対象に追加(一応残しておくが、出力には使わない)
-        has_ch3 = 'CH3' in stokes.columns
-        if has_ch3:
-            stokes_cols.append('CH3')
-        
         # 時間キーで内部結合
         merged = pd.merge(basic[basic_cols],
                           stokes[stokes_cols],
@@ -130,13 +125,6 @@ class PulseAligner:
             'ストークス光_復調(CH1)': merged['CH1_stokes'],
             'ストークス光_透過(CH2)': merged['CH2_stokes'],
         }
-        
-        # CH3が存在していた場合、内部データとしては保持（必要なら使うため）
-        if has_ch3:
-            if 'CH3_stokes' in merged.columns:
-                data_dict['Ps_raw'] = merged['CH3_stokes']
-            elif 'CH3' in merged.columns:
-                 data_dict['Ps_raw'] = merged['CH3']
         
         aligned = pd.DataFrame(data_dict)
         return aligned, (t_basic, t_stokes)
@@ -179,7 +167,7 @@ def main():
     st.title("📊 パルス整列ツール")
     st.markdown("""
     2つのSDS CSVファイルをアップロードして、CH2の立ち下がり（パルス）基準で時間軸を揃えます。
-    出力CSVの「Ps」列には **基本光の透過信号 (CH2)** が出力されます。
+    出力CSVの「Ps」列には **ストークス光の透過信号 (CH2)** が出力されます。
     """)
     
     # --- サイドバー設定 ---
@@ -230,12 +218,12 @@ def main():
                 aligned['ratio_val'] = aligned['ストークス光_復調(CH1)'] / aligned['基本光_復調(CH1)']
 
                 # 出力用辞書の作成
-                # ユーザー要望により 'Ps' 列には基本光CH2(透過信号)を入れる
+                # ユーザー要望により 'Ps' 列にはストークス光CH2(透過信号)を入れる
                 out_dict = {
                     '復調信号の基本光': aligned['基本光_復調(CH1)'],
                     '復調信号のストークス光': aligned['ストークス光_復調(CH1)'],
                     '復調信号のストークス光 ÷ 復調信号の基本光': aligned['ratio_val'],
-                    'Ps': aligned['基本光_透過(CH2)']  # <--- ここを変更しました
+                    'Ps': aligned['ストークス光_透過(CH2)']  # <--- ここを変更しました
                 }
                 
                 output_csv_df = pd.DataFrame(out_dict)
@@ -263,7 +251,7 @@ def main():
                     data=csv_data,
                     file_name='aligned_ratio_data.csv',
                     mime='text/csv',
-                    help="Ps列には基本光のCH2が含まれます。"
+                    help="Ps列にはストークス光のCH2が含まれます。"
                 )
                 
                 with st.expander("ダウンロードされるデータの中身を確認"):
